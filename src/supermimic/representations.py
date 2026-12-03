@@ -250,9 +250,9 @@ class StateRepresentation(nn.Module, ABC):
     LOSS_WEIGHT_CONFIG: dict[str, str]
   """
 
-  full_state_dim: int
-  rep_state_dim: int
-  prediction_dim: int
+  full_state_dim: int # 仿真器原始状态维度
+  rep_state_dim: int  # 表示空间（网络看到的“状态”）维度
+  prediction_dim: int # 网络输出（预测）维度
   num_joints: int
   actor_obs_mode: Literal["rep_state", "proprio"] = "rep_state"
 

@@ -51,9 +51,9 @@ NUM_JOINTS = 20
 
 class TestGenCoordApplyPrediction:
   def test_output_shapes(self):
-    rep = GenCoordRepresentation(NUM_JOINTS, torch.zeros(NUM_JOINTS))
-    aux = torch.zeros(4, 7)
-    aux[..., 3] = 1.0
+    rep = GenCoordRepresentation(NUM_JOINTS, torch.zeros(NUM_JOINTS)) # 构造20关节表示
+    aux = torch.zeros(4, 7) # 根节点的绝对位姿，位置+姿态四元数，4代表batch大小，7代表3+4,3为跟坐标，4姿态四元数
+    aux[..., 3] = 1.0 # 把四元数的 标量 置为1，代表 单位四元数
     curr = torch.randn(4, rep.rep_state_dim)
     pred = torch.randn(4, rep.prediction_dim) * 0.01
     next_aux, next_rep = rep.apply_prediction(aux, curr, pred, dt=0.01)
