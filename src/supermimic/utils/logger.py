@@ -26,6 +26,8 @@ class Logger:
 
     self.tot_timesteps = 0
     self.tot_time = 0.0
+    # Wall clock for the progress line, which needs an ETA between blocks.
+    self.started_at = time.time()
 
     # Create buffers
     self.ep_extras = []
@@ -143,6 +145,39 @@ class Logger:
 
     return log_string
 
+  def progress(
+    self,
+    it: int,
+    total_it: int,
+    mean_reward: float | None = None,
+    state_loss: float | None = None,
+  ) -> None:
+    """Overwrite a single console line with training progress.
+
+    The full metric block is printed every ``log_interval`` iterations, which is
+    far apart on a multi-hour run. This line redraws in place so the console
+    shows movement, an ETA and the current reward/loss between those blocks.
+    """
+    done = it + 1
+    total = max(total_it, 1)
+    fraction = min(done / total, 1.0)
+    filled = int(fraction * 24)
+    bar = "#" * filled + "-" * (24 - filled)
+
+    elapsed = time.time() - self.started_at
+    eta = elapsed / done * (total - done) if done > 0 else 0.0
+    parts = [
+      f"[{bar}] {fraction * 100:5.1f}%",
+      f"{done}/{total}",
+      f"elapsed {time.strftime('%H:%M:%S', time.gmtime(elapsed))}",
+      f"ETA {time.strftime('%H:%M:%S', time.gmtime(eta))}",
+    ]
+    if mean_reward is not None:
+      parts.append(f"reward {mean_reward:.3f}")
+    if state_loss is not None:
+      parts.append(f"loss {state_loss:.4f}")
+    print("  ".join(parts), end="", flush=True)
+
   def log(
     self,
     it: int,
@@ -155,6 +190,8 @@ class Logger:
     width: int = 80,
     pad: int = 40,
   ) -> None:
+    # End the in-place progress line before the multi-line block.
+    print()
     iteration_time = collect_time + wm_learn_time + policy_learn_time
     self.tot_timesteps += num_collected_steps
     self.tot_time += iteration_time

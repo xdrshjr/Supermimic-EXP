@@ -34,6 +34,22 @@ def download_registry_motions(registry_name: str | None) -> str | list[str] | No
   return paths if len(paths) > 1 else paths[0]
 
 
+def silence_solver_overflow(env: RslRlVecEnvWrapper) -> None:
+  """Stop MJWarp printing two lines per unconverged solver step.
+
+  The tracking config caps the Newton solver at 10 iterations and the line
+  search at 20 for throughput, so a 512-env humanoid batch hits both caps
+  constantly. Every hit prints a warning plus its own "how to disable this"
+  hint, which buries the training log. The cap is deliberate; only the printing
+  is unwanted, so the warning bitmask is cleared and the numerics are untouched.
+  """
+  sim = env.unwrapped.sim
+  wp_model = getattr(sim, "wp_model", None)
+  if wp_model is None:
+    return
+  wp_model.opt.warn_overflow = 0
+
+
 def setup_device(device: str | None = None) -> str:
   """Configure torch backends and resolve device."""
   configure_torch_backends()

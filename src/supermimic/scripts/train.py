@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 
 import mjlab.tasks  # noqa: F401
@@ -12,10 +13,12 @@ from mjlab.tasks.registry import list_tasks, load_env_cfg
 
 import supermimic.tasks  # noqa: F401
 from supermimic.runners.supermimic_runner import SuperMimicRunner, SuperMimicRunnerCfg
+from supermimic.utils.console import console_log
 from supermimic.scripts.train_utils import (
   create_env,
   download_registry_motions,
   setup_device,
+  silence_solver_overflow,
 )
 
 
@@ -40,6 +43,16 @@ class TrainConfig:
 
 
 def main() -> None:
+  """Parse arguments, build the environment and run training."""
+  log_path = os.environ.get("SUPERMIMIC_CONSOLE_LOG")
+  if log_path:
+    with console_log(log_path):
+      _run()
+    return
+  _run()
+
+
+def _run() -> None:
   # Parse first argument to choose the task.
   all_tasks = list_tasks()
   chosen_task, remaining_args = tyro.cli(
@@ -83,6 +96,7 @@ def main() -> None:
   )
 
   env = create_env(args.env, args.num_envs, device)
+  silence_solver_overflow(env)
 
   # Init Runner
   runner = SuperMimicRunner(
@@ -93,7 +107,14 @@ def main() -> None:
     device=device,
   )
 
-  runner.run()
+  try:
+    runner.run()
+  except KeyboardInterrupt:
+    # wandb's background service thread is not a daemon and keeps the
+    # interpreter alive after Ctrl+C, so leave without waiting for it.
+    print("\n[INFO] Interrupted by Ctrl+C; exiting.")
+    sys.stdout.flush()
+    os._exit(130)
 
 
 if __name__ == "__main__":

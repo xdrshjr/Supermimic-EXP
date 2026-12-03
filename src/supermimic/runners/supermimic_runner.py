@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import statistics
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -571,6 +572,19 @@ class SuperMimicRunner:
     for actor_td in actor_inputs:
       self.policy_learner.actor.update_normalization(actor_td)
 
+  def _mean_reward(self) -> float | None:
+    """Recent mean reward, or None before the first episode ends."""
+    if not self.logger.rewbuffer:
+      return None
+    return float(statistics.mean(self.logger.rewbuffer))
+
+  @staticmethod
+  def _scalar_loss(value: object) -> float | None:
+    """A loss entry as a float; the learner may hand back a tensor."""
+    if isinstance(value, torch.Tensor):
+      return float(value.detach())
+    return float(value) if isinstance(value, (int, float)) else None
+
   def run(self) -> None:
     log_dir = self._create_log_dir()
     self._init_wandb(log_dir)
@@ -579,6 +593,7 @@ class SuperMimicRunner:
     self._seed_sim_history()
 
     print(f"[INFO] Starting training loop for {self.cfg.max_iterations} iterations...")
+    print("[INFO] Press Ctrl+C to stop; checkpoints are saved as training runs.")
 
     should_train = Ratio(
       self.env.num_envs
@@ -625,6 +640,13 @@ class SuperMimicRunner:
 
         loss_dict.update(wm_logs)
         loss_dict.update(policy_logs)
+
+      self.logger.progress(
+        step,
+        self.cfg.max_iterations,
+        mean_reward=self._mean_reward(),
+        state_loss=self._scalar_loss(loss_dict.get("Loss/state")),
+      )
 
       if step % self.cfg.log_interval == 0:
         elapsed_time = time.time() - start_time
