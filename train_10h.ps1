@@ -4,84 +4,212 @@
   SuperMimic 长训练启动器（8~10 小时）。
 
 .DESCRIPTION
-  只改「参数区」里那几行，其余全部自动推导：
+  ══════════════════════════════════════════════════════════════════
+    所有可改参数都在下面 param() 里，按用途分成了 6 组。
+    改默认值 = 直接改这里；单次覆盖 = 命令行传参（优先级更高）。
+  ══════════════════════════════════════════════════════════════════
+
+  不写 max-iterations / log-interval / save-interval，脚本自动推导：
 
       max-iterations = 目标小时 x 3600 / 每迭代秒数
-      log-interval   = 让 W&B 大约留下 1000 个点
-      save-interval  = 让 checkpoint 大约 20 个
+      log-interval   = 让 W&B 大约留下 LogPoints 个点
+      save-interval  = 让 checkpoint 大约 SaveCount 个
+      （两者都向上取成 1/2/5/10 这类好读的数字）
 
   脚本还会做五件事：
     1. 覆盖 PYTHONPATH（用户级变量指向 Anaconda，会污染 venv 的依赖）
     2. 探测 MSVC 工具链（torch.compile 的 C++ 回退需要 cl.exe）
-    3. 检查 wandb 是否已登录，没登录就不启动
+    3. 检查 wandb 是否已登录、是否可写，不满足就不启动
     4. 打印完整命令与预计完成时间，确认后才开跑
     5. 把控制台输出同时写进 logs\console-*.log
 
-.PARAMETER TargetHours
-  目标训练时长（小时）。默认 9。
+  组 1  训练规模与时长
+    -TargetHours      目标训练时长（小时）。默认 9。
+    -SecPerIter       实测每次迭代的秒数。默认 0.33（512 envs 在 RTX 2080 Ti
+                      上的稳态值）。先跑一次短训练，把日志里 "Iteration time"
+                      的真实值填进来更准。
+    -NumEnvs          并行环境数。默认 512。它既决定每次迭代收集多少数据，
+                      也决定实际耗时——改成 8 会让训练量缩小 64 倍。
 
-.PARAMETER SecPerIter
-  实测每次迭代的秒数。默认 0.33（512 envs 在 RTX 2080 Ti 上的稳态值）。
-  先跑一次短训练，把日志里 "Iteration time" 的真实值填进来更准。
+  组 2  任务与动作数据
+    -TaskId           注册的任务 ID。默认 SuperMimic-GenCoord-G1。
+                      换成 SuperMimic-MaxCoord-G1 会走最大坐标表示。
+    -MotionFile       动作 npz（或 glob）。留空 = 用仓库自带的合成站立动作
+                      assets\motions\standing_synthetic.npz。
+                      本脚本总是显式传 --motion-file，所以不会走 W&B registry
+                      下载；要用 registry 里的真实动捕，请直接从 train.py 跑并
+                      省略这个参数。
 
-.PARAMETER NumEnvs
-  并行环境数。默认 512。注意：这个值决定每次迭代收集多少数据，
-  它也决定实际耗时。改成 8 会让训练量缩小 64 倍。
+  组 3  W&B 与 run 命名
+    -RunName          W&B 上的 run 名。留空则自动生成 gencoord-<时长>h。
+    -WandbProject     W&B 项目名。默认 supermimic。
+    -WandbEntity      W&B entity。留空 = 读环境变量 WANDB_ENTITY，
+                      仍为空则交给 wandb 默认（即登录账号自身的 entity）。
+    -WandbHost        W&B 服务地址。留空则读环境变量 WANDB_BASE_URL，
+                      仍为空时用官方云 https://api.wandb.ai。
+                      自建实例必须显式传，例如 -WandbHost https://<你的实例>/wandb
+    -Offline          未登录 wandb 时也允许启动，走 WANDB_MODE=offline
+                      （本地落盘，不上传）。
 
-.PARAMETER RunName
-  W&B 上的 run 名。留空则自动生成 gencoord-<时长>h。
+  组 4  日志与存档节奏
+    -LogPoints        期望 W&B 上留下多少日志点。默认 1000。
+    -SaveCount        期望产出多少个 checkpoint。默认 20。
+                      注意：每个 checkpoint 约 75 MB，上传是单线程且会阻塞
+                      训练，这个值不要调太大。
 
-.PARAMETER WandbHost
-  W&B 服务地址。留空则读环境变量 WANDB_BASE_URL，仍为空时用官方云
-  https://api.wandb.ai 。自建实例（dedicated cloud / 私有部署）必须显式传，
-  例如 -WandbHost https://<你的实例>/wandb 。地址写错会连到不存在的服务。
+  组 5  环境路径（一般不用动）
+    -Root             项目根目录。留空 = 脚本所在目录。
+    -MjlabRoot        mjlab_research 仓库目录。留空 = 与 Root 同级。
+    -PythonExe        解释器路径。留空 = <Root>\.venv\Scripts\python.exe
+    -TrainScript      训练入口。留空 = <Root>\src\supermimic\scripts\train.py
 
-.PARAMETER Offline
-  未登录 wandb 时也允许启动，走 WANDB_MODE=offline（本地落盘，不上传）。
-
-.PARAMETER DryRun
-  只打印将要执行的命令，不启动训练。
-
-.PARAMETER Force
-  跳过启动前的确认提示。
+  组 6  模式开关
+    -DryRun           只打印将要执行的命令与配置摘要，不启动训练。
+    -Force            跳过启动前的确认提示。
 
 .EXAMPLE
   .\train_10h.ps1
+  默认 9 小时、512 envs、合成站立动作。
 
 .EXAMPLE
   .\train_10h.ps1 -DryRun
+  只看配置和命令，不启动。
 
 .EXAMPLE
   .\train_10h.ps1 -TargetHours 8 -SecPerIter 0.40 -Force
+  按实测耗时折算，跳过确认。
+
+.EXAMPLE
+  .\train_10h.ps1 -MotionFile 'D:\motions\walk.npz' -RunName walk-10h
+  换成真实动作数据。
+
+.EXAMPLE
+  .\train_10h.ps1 -Offline -NumEnvs 256
+  离线训练，降到 256 并行环境。
 #>
 
 [CmdletBinding()]
 param(
+  # ═══════════════════════════════════════════════════════════════
+  #  组 1  训练规模与时长
+  # ═══════════════════════════════════════════════════════════════
+  # 目标训练时长（小时）——决定 max-iterations
+  [ValidateRange(0.05, 720)]
   [double]$TargetHours = 9.0,
-  [double]$SecPerIter  = 0.33,
-  [int]   $NumEnvs     = 512,
-  [string]$RunName     = '',
-  [string]$WandbHost   = '',
+
+  # 实测每次迭代的秒数——把日志里的 Iteration time 填这里最准
+  [ValidateRange(0.01, 60)]
+  [double]$SecPerIter = 0.33,
+
+  # 并行环境数。512 在 22 GB 的 2080 Ti 上约占 21.9 GB
+  [ValidateRange(1, 8192)]
+  [int]$NumEnvs = 512,
+
+  # ═══════════════════════════════════════════════════════════════
+  #  组 2  任务与动作数据
+  # ═══════════════════════════════════════════════════════════════
+  [string]$TaskId = 'SuperMimic-GenCoord-G1',
+
+  # 留空 = assets\motions\standing_synthetic.npz（本脚本总是显式传这个参数）
+  [string]$MotionFile = '',
+
+  # ═══════════════════════════════════════════════════════════════
+  #  组 3  W&B 与 run 命名
+  # ═══════════════════════════════════════════════════════════════
+  # 留空 = gencoord-<时长>h
+  [string]$RunName = '',
+
+  [string]$WandbProject = 'supermimic',
+
+  # 留空 = 读 WANDB_ENTITY，仍为空则用登录账号自身的 entity
+  [string]$WandbEntity = '',
+
+  # 留空 = 读 WANDB_BASE_URL，仍为空则用官方云
+  [string]$WandbHost = '',
+
+  # 未登录时也启动，走 WANDB_MODE=offline
   [switch]$Offline,
+
+  # ═══════════════════════════════════════════════════════════════
+  #  组 4  日志与存档节奏
+  # ═══════════════════════════════════════════════════════════════
+  # 期望的日志点数量（决定 log-interval）
+  [ValidateRange(10, 100000)]
+  [int]$LogPoints = 1000,
+
+  # 期望的 checkpoint 数量（决定 save-interval）；每个约 75 MB 且同步上传
+  [ValidateRange(1, 1000)]
+  [int]$SaveCount = 20,
+
+  # ═══════════════════════════════════════════════════════════════
+  #  组 5  环境路径（一般不用动）
+  # ═══════════════════════════════════════════════════════════════
+  # 留空 = 脚本所在目录
+  [string]$Root = '',
+
+  # 留空 = 与 Root 同级的 mjlab_research
+  [string]$MjlabRoot = '',
+
+  # 留空 = <Root>\.venv\Scripts\python.exe
+  [string]$PythonExe = '',
+
+  # 留空 = <Root>\src\supermimic\scripts\train.py
+  [string]$TrainScript = '',
+
+  # ═══════════════════════════════════════════════════════════════
+  #  组 6  模式开关
+  # ═══════════════════════════════════════════════════════════════
+  # 只打印配置与命令，不启动训练
   [switch]$DryRun,
+
+  # 跳过启动前的确认提示
   [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
 
 # ============================================================================
-# 1. 参数区：日常只需要动这几行
+# 1. 解析留空的路径参数（一般不需要改这一段）
 # ============================================================================
 
-$TaskId       = 'SuperMimic-GenCoord-G1'
-$WandbProject = 'supermimic'
+if ([string]::IsNullOrWhiteSpace($Root)) {
+  $Root = $PSScriptRoot
+}
+$Root = (Resolve-Path $Root).Path
 
-# 留空表示交给 wandb 的默认实体（即登录账号自身的 entity）。
-# 团队共用账号时可以在这里写死，或用环境变量 WANDB_ENTITY 指定。
-$WandbEntity = $env:WANDB_ENTITY
+if ([string]::IsNullOrWhiteSpace($MjlabRoot)) {
+  $MjlabRoot = Join-Path (Split-Path $Root -Parent) 'mjlab_research'
+}
 
-# 示范动作文件。换成真实动作数据，或删掉这行改走 W&B 下载。
-$MotionFile = 'E:\EmbodiedAI\supermimic\assets\motions\standing_synthetic.npz'
+if ([string]::IsNullOrWhiteSpace($PythonExe)) {
+  $PythonExe = Join-Path $Root '.venv\Scripts\python.exe'
+}
+
+if ([string]::IsNullOrWhiteSpace($TrainScript)) {
+  $TrainScript = Join-Path $Root 'src\supermimic\scripts\train.py'
+}
+
+if ([string]::IsNullOrWhiteSpace($MotionFile)) {
+  $MotionFile = Join-Path $Root 'assets\motions\standing_synthetic.npz'
+}
+
+if ([string]::IsNullOrWhiteSpace($WandbEntity)) {
+  $WandbEntity = $env:WANDB_ENTITY
+}
+
+# 地址解析顺序：显式参数 > WANDB_BASE_URL > 官方云。
+# 必须在下面的连通性预检之前定好，否则探测会打到一个空地址。
+if ([string]::IsNullOrWhiteSpace($WandbHost)) {
+  $WandbHost = if ($env:WANDB_BASE_URL) { $env:WANDB_BASE_URL } else { 'https://api.wandb.ai' }
+}
+$WandbHost = $WandbHost.TrimEnd('/')
+
+if ([string]::IsNullOrWhiteSpace($RunName)) {
+  $RunName = 'gencoord-{0}h' -f $TargetHours
+}
+
+# wandb.init() 会自己读这个变量，这里统一覆盖掉
+$env:WANDB_BASE_URL = $WandbHost
 
 # ============================================================================
 # 2. 工具函数
@@ -136,12 +264,26 @@ function Round-Nice([double]$Value) {
   return [int]($pick * $magnitude)
 }
 
-# 有些自建 W&B 实例前面的网关只放行 GET，POST 一律 405，而 wandb 建 run /
-# 传文件全靠 POST。不提前探测的话，wandb.init() 要傻等 90 秒才报 CommError。
-function Test-WandbWritable {
-  $healthUrl = $WandbHost.TrimEnd('/') + '/api/health'
-  $code = & curl.exe -s -o NUL -w "%{http_code}" --max-time 8 -X POST $healthUrl 2>$null
-  return ($code -match '^2\d\d$')
+# 有些 W&B 实例前面的网关只放行 GET，POST 一律 405，而 wandb 建 run / 传文件
+# 全靠 POST。不提前探测的话，wandb.init() 要傻等 90 秒才报 CommError。
+#
+# 探测点用 wandb 真正调用的 /graphql，且按“服务器是否响应 POST”判读，而不是
+# 只看 2xx。官方云对空 POST 回 411、回 400/401/403 都属正常响应（说明 POST
+# 能到达应用层）；只有连不上（000）或网关拒绝 POST（405）才算不可用。
+# 之前探测 /api/health 且只认 2xx，导致官方云恒被误判为不可写。
+function Get-WandbProbeCode {
+  $graphqlUrl = $WandbHost + '/graphql'
+  $body = '{"query":"{ __typename }"}'
+  $code = & curl.exe -s -o NUL -w "%{http_code}" --max-time 8 -X POST $graphqlUrl `
+    -H "Content-Type: application/json" -d $body 2>$null
+  if (-not $code) { return '000' }
+  return $code.ToString()
+}
+
+function Test-WandbWritable([string]$Code) {
+  if ($Code -eq '000') { return $false }   # 根本没连上
+  if ($Code -eq '405') { return $false }   # 网关只放行 GET
+  return $true
 }
 
 # torch.compile 在 Triton 接不住的图上回退到 C++ 后端，需要完整的 MSVC 环境。
@@ -215,23 +357,30 @@ function Set-MsvcToolchain {
   Write-Host " MSVC 工具链：$($msvcRoot.Name)" -ForegroundColor DarkGray
 }
 
-# ============================================================================
-# 3. 环境与推导
-# ============================================================================
-
-$Root        = 'E:\EmbodiedAI\supermimic'
-$MjlabRoot   = 'E:\EmbodiedAI\mjlab_research'
-$Python      = Join-Path $Root '.venv\Scripts\python.exe'
-$TrainScript = Join-Path $Root 'src\supermimic\scripts\train.py'
-
-if ([string]::IsNullOrWhiteSpace($RunName)) {
-  $RunName = 'gencoord-{0}h' -f $TargetHours
+# wandb 0.24 把凭据写在 %USERPROFILE%\_netrc（下划线），不是老版本的 .netrc。
+# `wandb status` 只回显 settings、不含凭据，所以 status 的 api_key 恒为 null，
+# 不能拿它判断登录状态。
+function Test-WandbLoggedIn {
+  if ($env:WANDB_API_KEY) { return $true }
+  foreach ($name in '_netrc', '.netrc') {
+    $path = Join-Path $env:USERPROFILE $name
+    if (-not (Test-Path $path)) { continue }
+    $text = Get-Content -Raw $path -ErrorAction SilentlyContinue
+    if ($text -match 'machine\s+\S+' -and $text -match '(password|accesstoken)\s+\S+') {
+      return $true
+    }
+  }
+  return $false
 }
+
+# ============================================================================
+# 3. 推导迭代数、日志与存档间隔
+# ============================================================================
 
 $TotalSeconds  = [int]($TargetHours * 3600)
 $MaxIterations = [int][math]::Floor($TotalSeconds / $SecPerIter)
-$LogInterval   = [math]::Max(1, (Round-Nice ($MaxIterations / 1000.0)))
-$SaveInterval  = [math]::Max(1, (Round-Nice ($MaxIterations / 20.0)))
+$LogInterval   = [math]::Max(1, (Round-Nice ($MaxIterations / $LogPoints)))
+$SaveInterval  = [math]::Max(1, (Round-Nice ($MaxIterations / $SaveCount)))
 $ExpectedEnd   = (Get-Date).AddSeconds($TotalSeconds)
 
 # ============================================================================
@@ -240,10 +389,10 @@ $ExpectedEnd   = (Get-Date).AddSeconds($TotalSeconds)
 
 Write-Section '预检'
 
-if (-not (Test-Path $Python))       { Fail "找不到解释器：$Python" }
-if (-not (Test-Path $TrainScript))  { Fail "找不到训练脚本：$TrainScript" }
+if (-not (Test-Path $PythonExe))   { Fail "找不到解释器：$PythonExe" }
+if (-not (Test-Path $TrainScript)) { Fail "找不到训练脚本：$TrainScript" }
 if (-not (Test-Path (Join-Path $MjlabRoot 'src'))) { Fail "找不到 mjlab：$MjlabRoot\src" }
-if (-not (Test-Path $MotionFile))   { Fail "找不到动作文件：$MotionFile" }
+if (-not (Test-Path $MotionFile))  { Fail "找不到动作文件：$MotionFile" }
 Write-Host ' 路径检查：通过' -ForegroundColor Green
 
 # wandb.init() 超时后进程不会退出（后台线程不退），留下占显存的僵尸。
@@ -264,22 +413,6 @@ if ($leftovers) {
 }
 Write-Host ' 残留进程：无' -ForegroundColor Green
 
-# wandb 0.24 把凭据写在 %USERPROFILE%\_netrc（下划线），不是老版本的 .netrc。
-# `wandb status` 只回显 settings、不含凭据，所以 status 的 api_key 恒为 null，
-# 不能拿它判断登录状态。
-function Test-WandbLoggedIn {
-  if ($env:WANDB_API_KEY) { return $true }
-  foreach ($name in '_netrc', '.netrc') {
-    $path = Join-Path $env:USERPROFILE $name
-    if (-not (Test-Path $path)) { continue }
-    $text = Get-Content -Raw $path -ErrorAction SilentlyContinue
-    if ($text -match 'machine\s+\S+' -and $text -match '(password|accesstoken)\s+\S+') {
-      return $true
-    }
-  }
-  return $false
-}
-
 $wandbLogged = ($env:WANDB_API_KEY) -or (Test-WandbLoggedIn)
 if (-not $wandbLogged) {
   if ($Offline) {
@@ -287,7 +420,7 @@ if (-not $wandbLogged) {
   }
   else {
     Write-Host ''
-    Write-Host ' wandb 尚未登录。先执行（注意 --host，这不是官方云）：' -ForegroundColor Yellow
+    Write-Host ' wandb 尚未登录。先执行：' -ForegroundColor Yellow
     Write-Host "   .\.venv\Scripts\wandb.exe login --host $WandbHost" -ForegroundColor White
     Write-Host ' 或加 -Offline 参数离线训练（不上传，看不到网页曲线）' -ForegroundColor Yellow
     Write-Host ''
@@ -298,37 +431,32 @@ else {
   Write-Host ' wandb 登录：已就绪' -ForegroundColor Green
 }
 
-# 登录了不等于能上传。forge 的网关只放行 GET，POST 会 405，
+# 登录了不等于能上传。有的网关只放行 GET，POST 会 405，
 # 而 wandb.init() 需要 POST，会在 90 秒后抛 CommError。
 if ($Offline) {
   Write-Host ' wandb 模式：离线（不访问网络）' -ForegroundColor Yellow
 }
-elseif (Test-WandbWritable) {
-  Write-Host ' wandb 连通性：可上传' -ForegroundColor Green
-}
 else {
-  Write-Host ''
-  Write-Host " wandb 服务器 ($WandbHost) 拒绝 POST 请求，无法创建 run。" -ForegroundColor Red
-  Write-Host ' 直接跑会在 wandb.init() 等 90 秒后崩溃，训练根本不会开始。' -ForegroundColor Red
-  Write-Host ''
-  Write-Host ' 请改用：' -ForegroundColor Yellow
-  Write-Host '   .\train_10h.ps1 -Offline' -ForegroundColor White
-  Write-Host ' 离线模式下曲线与 checkpoint 都写本地，只是不上传网页。' -ForegroundColor Yellow
-  Write-Host ''
-  Fail 'wandb 无法写入，需要 -Offline'
+  $probeCode = Get-WandbProbeCode
+  if (Test-WandbWritable $probeCode) {
+    Write-Host " wandb 连通性：可上传（/graphql 探测 HTTP $probeCode）" -ForegroundColor Green
+  }
+  else {
+    Write-Host ''
+    Write-Host " wandb 服务器 ($WandbHost) 无法接受 POST（探测码 $probeCode）。" -ForegroundColor Red
+    Write-Host ' 直接跑会在 wandb.init() 等 90 秒后崩溃，训练根本不会开始。' -ForegroundColor Red
+    Write-Host ''
+    Write-Host ' 请改用：' -ForegroundColor Yellow
+    Write-Host '   .\train_10h.ps1 -Offline' -ForegroundColor White
+    Write-Host ' 离线模式下曲线与 checkpoint 都写本地，只是不上传网页。' -ForegroundColor Yellow
+    Write-Host ''
+    Fail 'wandb 无法写入，需要 -Offline'
+  }
 }
 
 # 覆盖用户级 PYTHONPATH，否则 Anaconda 的 numpy 会挡住 venv 的
-# 地址解析顺序：显式参数 > WANDB_BASE_URL > 官方云。
-if ([string]::IsNullOrWhiteSpace($WandbHost)) {
-  $WandbHost = if ($env:WANDB_BASE_URL) { $env:WANDB_BASE_URL } else { 'https://api.wandb.ai' }
-}
-$WandbHost = $WandbHost.TrimEnd('/')
-
-$env:PYTHONPATH   = (Join-Path $Root 'src') + ';' + (Join-Path $MjlabRoot 'src')
+$env:PYTHONPATH = (Join-Path $Root 'src') + ';' + (Join-Path $MjlabRoot 'src')
 $env:WANDB_ENTITY = $WandbEntity
-# 不设这个，wandb 会连官方云 api.wandb.ai，而这个项目的数据在自建实例上。
-$env:WANDB_BASE_URL = $WandbHost
 if ($Offline) { $env:WANDB_MODE = 'offline' }
 # wandb 默认无限重试（retry.py 里 max_retries=1000000）。连不上服务端时，
 # 一个失败的 graphql 调用会把训练线程卡死几分钟到几小时。
@@ -361,15 +489,18 @@ Format-Row '并行环境数'       $NumEnvs
 Format-Row '目标时长'         ('{0} 小时 = {1} 秒' -f $TargetHours, $TotalSeconds)
 Format-Row '每迭代耗时'       ('{0} 秒（估算依据）' -f $SecPerIter)
 Format-Row 'max-iterations'   ('{0}  ← 自动推导' -f $MaxIterations)
-Format-Row 'log-interval'     ('{0}  ← 约 1000 个日志点' -f $LogInterval)
-Format-Row 'save-interval'    ('{0}  ← 约 20 个 checkpoint' -f $SaveInterval)
+Format-Row 'log-interval'     ('{0}  ← 约 {1} 个日志点' -f $LogInterval, $LogPoints)
+Format-Row 'save-interval'    ('{0}  ← 约 {1} 个 checkpoint' -f $SaveInterval, $SaveCount)
 Format-Row 'run 名称'         $RunName
+Format-Row 'wandb 项目'       $WandbProject
+Format-Row 'wandb 服务器'     $WandbHost
 Format-Row '预计完成'         ('{0:yyyy-MM-dd HH:mm}' -f $ExpectedEnd)
 Format-Row '动作文件'         $MotionFile
+Format-Row '解释器'           $PythonExe
 
 Write-Section '将要执行的命令'
 Write-Host ''
-Write-Host "  $Python" -ForegroundColor Gray
+Write-Host "  $PythonExe" -ForegroundColor Gray
 Write-Host "    $TrainScript" -ForegroundColor Gray
 Write-Host "    $TaskId" -ForegroundColor Gray
 Write-Host "    --num-envs $NumEnvs" -ForegroundColor Gray
@@ -383,12 +514,13 @@ Write-Host ''
 
 if ((Split-Path $MotionFile -Leaf) -eq 'standing_synthetic.npz') {
   Write-Host ' [注意] 动作文件是合成的「原地站立」数据。' -ForegroundColor Yellow
-  Write-Host '        用它训练，机器人学到的只是站着不动，各误差指标不会下降。' -ForegroundColor Yellow
-  Write-Host '        想得到有意义的结果，请换成真实动作数据。' -ForegroundColor Yellow
+  Write-Host '        用它训练，机器人学到的只是站着不动。' -ForegroundColor Yellow
+  Write-Host '        想得到有意义的结果，请换成真实动作数据：' -ForegroundColor Yellow
+  Write-Host '          -MotionFile ''D:\motions\your_motion.npz''' -ForegroundColor White
   Write-Host ''
 }
 if ($NumEnvs -lt 64) {
-  Write-Host (' [注意] num-envs={0} 很小，10 小时收集的数据量约等于 512 envs 的几分钟。' -f $NumEnvs) -ForegroundColor Yellow
+  Write-Host (' [注意] num-envs={0} 很小，长时间训练收集的数据量约等于 512 envs 的几分钟。' -f $NumEnvs) -ForegroundColor Yellow
   Write-Host ''
 }
 
@@ -413,8 +545,8 @@ if (-not $Force) {
 $LogDir = Join-Path $Root 'logs'
 if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
 
-# python 不经过 PowerShell 管道（管道会吞掉 Ctrl+C），日志改由 Python 侧
-# 的 tee 写，同时过滤掉 MJWarp 的求解器溢出刷屏。
+# python 不经过 PowerShell 管道（管道会吞掉 Ctrl+C），日志改由 Python 侧的
+# tee 写，同时过滤掉 MJWarp 的求解器溢出刷屏。
 $ConsoleLog = Join-Path $LogDir ('console-{0}-{1}.log' -f $RunName, (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'))
 $env:SUPERMIMIC_CONSOLE_LOG = $ConsoleLog
 
@@ -426,12 +558,11 @@ Write-Host ''
 
 # 不把 python 接进 PowerShell 管道：管道会吞掉 Ctrl+C，而且 ProgressBar 用 \r
 # 原地刷新，逐行转发会把它拆成垃圾。让 python 直接拥有控制台即可。
-# 日志由 wandb 自己写进 wandb/<run>/files/output.log。
 Push-Location $Root
 $started = Get-Date
 $code = 1
 try {
-  & $Python @Arguments
+  & $PythonExe @Arguments
   $code = $LASTEXITCODE
 }
 finally {
@@ -456,3 +587,5 @@ else {
   Write-Host ' 训练异常退出，请检查上面的错误信息。' -ForegroundColor Red
 }
 Write-Host ''
+
+exit $code
