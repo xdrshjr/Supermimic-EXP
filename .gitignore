@@ -218,3 +218,6 @@ __marimo__/
 **/logs/
 **/wandb/*
 **/artifacts/
+
+# Local agent index (contains internal host/network notes)
+.claude-index/
