@@ -111,7 +111,7 @@ Set up on 2026-11-30. Native Windows, not WSL, not the DGX.
 - **torch:** `2.15.0+cu132` (CUDA 13.2 build) — the CPU wheel is what a bare `uv sync` installs
 - **uv:** `C:\Users\Administrator\.local\bin\uv.exe` (not on `PATH`)
 
-Verified on this machine: `205 passed` for `pytest -q`, a real GPU matmul (rel. error 1.6e-06),
+Verified on this machine: `229 passed` for `pytest -q`, a real GPU matmul (rel. error 1.6e-06),
 a 500-step MuJoCo Warp rollout on `cuda:0`, and `torch.compile` compiling and executing.
 
 ```bash

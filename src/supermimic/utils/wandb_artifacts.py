@@ -61,6 +61,16 @@ def _version_index(artifact: Any) -> int:
   return int(str(artifact.version).lstrip("v"))
 
 
+def is_offline_run(run: Any) -> bool:
+  """True when ``run`` cannot reach the server (offline or disabled).
+
+  ``wandb.Api()`` needs credentials an offline run deliberately does not
+  have, so callers skip their API-only work instead of catching UsageError.
+  """
+  mode = getattr(getattr(run, "settings", None), "mode", "")
+  return str(mode).lower() != "online"
+
+
 def log_model_artifact(
   files: list[str], keep_last: int = 5, milestone_every: int = 25
 ) -> None:
@@ -76,6 +86,14 @@ def log_model_artifact(
     for path in files:
       artifact.add_file(path)
     wandb.run.log_artifact(artifact)
+
+    # log_artifact already queued the files locally, which is what
+    # `wandb sync` needs later; pruning is a server-side query with
+    # nothing to act on offline.
+    if is_offline_run(wandb.run):
+      print("[INFO] Offline run: artifact queued locally, prune skipped")
+      return
+
     collection = f"{wandb.run.entity}/{wandb.run.project}/model-{wandb.run.id}"
     versions = sorted(wandb.Api().artifacts("model", collection), key=_version_index)
     for stale in versions[:-keep_last]:

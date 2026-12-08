@@ -37,7 +37,11 @@ from supermimic.utils.helpers import (
   unpack_obs_dims,
 )
 from supermimic.utils.logger import Logger
-from supermimic.utils.wandb_artifacts import download_model_dir, log_model_artifact
+from supermimic.utils.wandb_artifacts import (
+  download_model_dir,
+  is_offline_run,
+  log_model_artifact,
+)
 
 if TYPE_CHECKING:
   from mjlab.rl import RslRlVecEnvWrapper
@@ -407,7 +411,11 @@ class SuperMimicRunner:
       config=wandb_config,
     )
 
-    if self.registry_name:
+    # Offline runs cannot resolve a registry alias: use_artifact raises and
+    # Api() needs a key the run deliberately does not have.
+    if self.registry_name and wandb.run is not None and is_offline_run(wandb.run):
+      print("[INFO] Offline run: skipping registry artifact linking")
+    elif self.registry_name:
       api = wandb.Api()
       for name in self.registry_name.split(","):
         name = name.strip()
