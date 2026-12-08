@@ -190,6 +190,47 @@ open, the motion and velocity tasks can be switched from its dropdown.
 `DISPLAY` / `WAYLAND_DISPLAY` is set and `viser` otherwise; on a headless host use
 `viser` explicitly. Pass `--motion-file` to override the clip inherited from the run.
 
+## Inference from a checkpoint
+
+`infer.py` loads trained weights and rolls them out in the sim. The weights come from
+either a local folder (a `logs/<task>/<timestamp>` training dir or an
+`artifacts/model-*-vN` download) or a W&B run:
+
+```bash
+# local checkpoint: no network, no artifact download
+python infer.py --source local --model logs/SuperMimic-GenCoord-G1/<timestamp>
+
+# W&B run: downloads its 'latest' model artifact, cached by digest afterwards
+python infer.py --source cloud --model <entity>/<project>/<run_id>
+
+# confirm the weights load without opening the viewer
+python infer.py --model <path> --check-only
+
+# run an untrained actor: no checkpoint read at all (pipeline smoke test)
+python infer.py --random-weights
+
+# see which runs have a model artifact
+python infer.py --list-runs
+```
+
+`--source` defaults to `auto`: an existing path is local, a three-segment
+`entity/project/run_id` is cloud. A local folder carries no runner config, so
+`SuperMimicRunnerCfg` defaults are assumed — drop a `runner_cfg.json` beside the
+weights if that run used other values, or the shapes will not line up.
+
+On Windows, `infer.ps1` wraps the above: it picks the project venv, sets
+`PYTHONPATH`, and pins `WANDB_BASE_URL` to the official server (a stray
+`~/.config/wandb/settings` with a foreign `base_url` would otherwise turn artifact
+uploads into `AuthenticationError`).
+
+```powershell
+.\infer.ps1                                              # newest local checkpoint
+.\infer.ps1 -Model <entity>/<project>/<run_id>           # cloud
+.\infer.ps1 -ListRuns                                    # what is playable
+.\infer.ps1 -Model <dir> -CheckOnly                      # load-only smoke test
+.\infer.ps1 -RandomWeights                               # untrained actor, no checkpoint
+```
+
 ## Benchmark
 
 ```bash
